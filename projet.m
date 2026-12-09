@@ -22,8 +22,6 @@ clear all
     signal = reshape(signal_avec_intervalle, 1, []);
     
 %Canal
-%    hc = (randn(1,3) + 1j*randn(1,3));
-%    signal_recu = filter(hc, 1, signal);
 snr_dB = 10;                  % Rapport signal/bruit en dB
 P = 1;
 Pne = (N/Nu) × (P/(2*log2(M)*snr_dB))
@@ -35,11 +33,6 @@ signal_recu = awgn(signal, P/Pne, 'measured'); % Signal en sortie du canal
 
 %FFT
     symbole_recu_matrice = fft(signal_recu_matrice);
-
-%Egaliseur ZFE
-%    H    = fft(hc, N).';
-%    Heg  = 1 ./ H;
-%    symbole_egalise = symbole_recu_matrice .* Heg;
 
 %Demodulation
     symbole_recu = reshape(symbole_egalise, n, []);
