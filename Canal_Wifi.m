@@ -1,5 +1,10 @@
 close all
 clear all
+snr_vec = 1:2:15;  nIter = 50;
+teb_vec = zeros(size(snr_vec));
+for i = 1:length(snr_vec)
+  snr_dB = snr_vec(i);
+  for it = 1:nIter
 % PARAMETRES GENERAUX
     N = 64;                     % Nombre de porteuses
     Nu = 48;                    % Nombre de porteuses utiles
@@ -18,7 +23,7 @@ clear all
 
 % Generation du signal OFDM 
     signal_sous_forme_matricielle = ifft(symbols_OFDM,Nu);
-    signal_avec_intervalle = [zeros(Np,n/Nu);signal_sous_forme_matricielle];
+    signal_avec_intervalle = [signal_sous_forme_matricielle(end-Np+1:end,:); signal_sous_forme_matricielle];
     signal = reshape(signal_avec_intervalle, 1, []);
 
 %Canal
@@ -26,13 +31,15 @@ clear all
   tau_ns = [0 10 20 30 50 80 110 140 170];
   P_dB = [0 -5.4 -10.8 -16.2 -21.6 -27 -32.4 -37.8 -43.2];
   P = 10.^(P_dB/10);
+  P = P/sum(P);
   h = sqrt(P/2) .* (randn(1,T) + 1j*randn(1,T));
-  Fe = 100e6;
+  Fe = 20e6;
   Te = 1/Fe;
   k = round(tau_ns*1e-9/Te);
   hc = zeros(1,max(k)+1);
-  hc(k+1) = h;
+  for m = 1:T, hc(k(m)+1) = hc(k(m)+1) + h(m); end
   signal_recu = filter(hc,1,signal);
+  signal_recu = awgn(signal_recu, snr_dB, 'measured');
 
 
 %Remise en forme du signal pour N porteuses
@@ -53,5 +60,11 @@ clear all
 
 %TEB
     nb_erreurs = sum(bits ~= bits_recu());
-    teb = nb_erreurs / n;
-    fprintf(' TEB = %d', teb);
+    teb_vec(i) = teb_vec(i) + nb_erreurs / n;
+  end
+  teb_vec(i) = teb_vec(i)/nIter;
+end
+figure; semilogy(snr_vec, teb_vec, 'b-s', 'LineWidth', 1.2);
+grid on; xlabel('SNR (dB)'); ylabel('TEB');
+title('OFDM sur canal TGn B avec ZFE'); legend('Canal WiFi (TGn B + ZFE)','Location','southwest');
+save('teb_wifi.mat','snr_vec','teb_vec');

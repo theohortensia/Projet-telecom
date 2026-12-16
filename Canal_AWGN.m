@@ -1,5 +1,10 @@
 close all
 clear all
+snr_vec = 1:2:15;  nIter = 50;
+teb_vec = zeros(size(snr_vec));
+for i = 1:length(snr_vec)
+  snr_dB = snr_vec(i);
+  for it = 1:nIter
 % PARAMETRES GENERAUX
     N = 64;                     % Nombre de porteuses
     Nu = 48;                    % Nombre de porteuses utiles
@@ -19,14 +24,11 @@ clear all
 
 % Generation du signal OFDM 
     signal_sous_forme_matricielle = ifft(symbols_OFDM,Nu);
-    signal_avec_intervalle = [zeros(Np,n/Nu);signal_sous_forme_matricielle];
+    signal_avec_intervalle = [signal_sous_forme_matricielle(end-Np+1:end,:); signal_sous_forme_matricielle];
     signal = reshape(signal_avec_intervalle, 1, []);
     
 %Canal
-snr_dB = 10;                  % Rapport signal/bruit en dB
-P = 1;
-Pne = (N/Nu) * (P/(2*log2(M)*snr_dB));
-signal_recu = awgn(signal, P/Pne, 'measured'); % Signal en sortie du canal
+signal_recu = awgn(signal, snr_dB, 'measured'); % Signal en sortie du canal
 
 %Remise en forme du signal pour N porteuses
     signal_recu_matrice = reshape(signal_recu, N, []);
@@ -41,5 +43,11 @@ signal_recu = awgn(signal, P/Pne, 'measured'); % Signal en sortie du canal
 
 %TEB
     nb_erreurs = sum(bits ~= bits_recu());
-    teb = nb_erreurs / n;
-    fprintf(' TEB = %d', teb);
+    teb_vec(i) = teb_vec(i) + nb_erreurs / n;
+  end
+  teb_vec(i) = teb_vec(i)/nIter;
+end
+figure; semilogy(snr_vec, teb_vec, 'k-o', 'LineWidth', 1.2);
+grid on; xlabel('SNR (dB)'); ylabel('TEB');
+title('OFDM sur canal AWGN'); legend('Canal AWGN','Location','southwest');
+save('teb_awgn.mat','snr_vec','teb_vec');
