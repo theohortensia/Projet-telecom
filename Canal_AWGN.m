@@ -4,7 +4,8 @@ clear all
     N = 64;                     % Nombre de porteuses
     Nu = 48;                    % Nombre de porteuses utiles
     Np = 16;                    % Nombre de porteuses pour le prefixe cyclique
-    n = 1600;                   % Nombre de points    
+    n = 4800;                   % Nombre de points    
+    M = 2;
     
 % Implantation de la partie OFDM sur canal AWGN
 % Information binaire
@@ -24,7 +25,7 @@ clear all
 %Canal
 snr_dB = 10;                  % Rapport signal/bruit en dB
 P = 1;
-Pne = (N/Nu) × (P/(2*log2(M)*snr_dB))
+Pne = (N/Nu) * (P/(2*log2(M)*snr_dB));
 signal_recu = awgn(signal, P/Pne, 'measured'); % Signal en sortie du canal
 
 %Remise en forme du signal pour N porteuses
@@ -35,7 +36,7 @@ signal_recu = awgn(signal, P/Pne, 'measured'); % Signal en sortie du canal
     symbole_recu_matrice = fft(signal_recu_matrice);
 
 %Demodulation
-    symbole_recu = reshape(symbole_egalise, n, []);
+    symbole_recu = reshape(symbole_recu_matrice, n, []);
     bits_recu = pskdemod(symbole_recu, 2);
 
 %TEB

@@ -4,7 +4,7 @@ clear all
     N = 64;                     % Nombre de porteuses
     Nu = 48;                    % Nombre de porteuses utiles
     Np = 16;                    % Nombre de porteuses pour le prefixe cyclique
-    n = 1600;                   % Nombre de points    
+    n = 4800;                   % Nombre de points    
     
 % Implantation de la partie OFDM sur canal AWGN
 % Information binaire
@@ -29,10 +29,10 @@ clear all
   h = sqrt(P/2) .* (randn(1,T) + 1j*randn(1,T));
   Fe = 100e6;
   Te = 1/Fe;
-  n = round(tau_ns*1e-9/Te);
-  hc = zeros(1,max(n)+1);
-  hc(n+1) = h;
-  signal_recu = filter(h_canal,1,signal);
+  k = round(tau_ns*1e-9/Te);
+  hc = zeros(1,max(k)+1);
+  hc(k+1) = h;
+  signal_recu = filter(hc,1,signal);
 
 
 %Remise en forme du signal pour N porteuses
@@ -43,7 +43,7 @@ clear all
     symbole_recu_matrice = fft(signal_recu_matrice);
     
 %Egaliseur ZFE
-    H    = fft(hc, N).';
+    H    = fft(hc, Nu).';
     Heg  = 1 ./ H;
     symbole_egalise = symbole_recu_matrice .* Heg;
     
