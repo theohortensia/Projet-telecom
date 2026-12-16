@@ -19,7 +19,7 @@ clear all
 
 % Generation du signal OFDM 
     signal_sous_forme_matricielle = ifft(symbols_OFDM,Nu);
-    signal_avec_intervalle = [zeros(Np,2*n/Nu);signal_sous_forme_matricielle];
+    signal_avec_intervalle = [signal_sous_forme_matricielle(end-Np+1:end,:);signal_sous_forme_matricielle];
     signal = reshape(signal_avec_intervalle, 1, []);
 
 %Canal
