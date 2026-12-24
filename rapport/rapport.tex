@@ -1,0 +1,511 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[french]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../figures/}}
+\newcommand{\EbNo}{E_b/N_0}
+\newcommand{\TEB}{\mathrm{TEB}}
+\newcommand{\dB}{\,\mathrm{dB}}
+
+\title{Implantation d'une couche physique WiFi\\IEEE 802.11a}
+\author{Théo \textsc{[Nom]} \and [Prénom] \textsc{[Nom]}}
+\date{Sciences du Numérique, deuxième année\\Parcours Systèmes de télécom et computer networks}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\clearpage
+
+\section{Introduction}
+
+Le standard IEEE 802.11a~\cite{ieee80211a} transmet ses données par modulation OFDM dans une bande de 20~MHz autour de 5~GHz. L'OFDM répartit le débit sur des sous-porteuses étroites et transforme ainsi un canal sélectif en fréquence en un ensemble de canaux plats, simples à égaliser.
+
+Ce projet implante sous MATLAB la partie de la couche physique qui transporte le champ \og données \fg{}~\cite{sujet}. Nous partons d'une chaîne OFDM non codée sur canal à bruit additif blanc gaussien (AWGN), puis nous ajoutons un bloc à la fois : le canal multitrajets et son égalisation, le code convolutif, les entrelaceurs, l'estimation du canal et enfin un code LDPC. À chaque étape, nous comparons les taux d'erreur binaire (TEB) pour mesurer ce que le bloc apporte.
+
+\section{Chaîne simulée et hypothèses}
+
+Nous travaillons sur la chaîne passe-bas équivalente, avec une fréquence d'échantillonnage $F_e = R_s = 20$~MHz, soit $T_s = 50$~ns. La chaîne complète enchaîne les blocs suivants :
+\begin{enumerate}
+  \item codage canal, convolutif avec poinçonnage ou LDPC ;
+  \item entrelacement des bits codés, symbole OFDM par symbole OFDM ;
+  \item mapping QPSK de Gray, normalisé à une puissance de 1 ;
+  \item placement sur les porteuses, ajout des pilotes, IFFT sur 64 points et préfixe cyclique ;
+  \item canal multitrajets, puis bruit blanc gaussien ;
+  \item retrait du préfixe cyclique, FFT et égalisation ;
+  \item démodulation dure ou souple, désentrelacement et décodage.
+\end{enumerate}
+
+\subsection{Paramètres OFDM}
+
+Le tableau~\ref{tab:parametres} donne les paramètres communs à toutes les simulations.
+
+\begin{table}[H]
+  \centering
+  \caption{Paramètres de la chaîne OFDM.}
+  \label{tab:parametres}
+  \begin{tabular}{ll}
+    \toprule
+    Paramètre & Valeur \\
+    \midrule
+    Nombre de porteuses $N$ & 64 \\
+    Porteuses de données $N_u$ & 48, entre $-26$ et $26$ \\
+    Porteuses pilotes & 4, en $-21$, $-7$, $7$ et $21$ \\
+    Porteuses à 0 & 12 : la porteuse 0 et les bords de bande \\
+    Préfixe cyclique & 16 échantillons, soit 800~ns \\
+    Bits codés par symbole OFDM & 96 en QPSK \\
+    Paquet simulé & 27 symboles OFDM, soit 2592 bits codés \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Un paquet de 2592 bits codés contient exactement 4 mots de code LDPC de 648 bits. Le code convolutif et le code LDPC sont donc comparés sur des paquets de même durée.
+
+\subsection{Puissance du bruit}
+
+Nous reprenons la formule du sujet en y ajoutant le rendement $R$ du code, car $E_b$ désigne l'énergie par bit d'information :
+\begin{equation}
+  P_{n_e} = \frac{N}{N_u} \times \frac{P}{2\,R\,\log_2(M)\,\dfrac{E_b}{N_0}}
+  \label{eq:bruit}
+\end{equation}
+
+Cette puissance s'applique à chacune des voies I et Q. $P$ est la puissance de l'enveloppe complexe \textbf{émise}. La mesurer après le canal compenserait les évanouissements et donnerait un TEB trop faible. L'énergie du préfixe cyclique n'est pas comptée dans $E_b$.
+
+\subsection{Stationnarité du canal}
+
+Le canal est constant pendant un paquet ($27 \times 4~\mu\mathrm{s} = 108~\mu\mathrm{s}$) et tiré de nouveau, indépendamment, à chaque paquet. Le TEB est la moyenne sur tous les tirages. Cette hypothèse conditionne l'interprétation des sections~\ref{sec:convolutif} à~\ref{sec:ldpc} : pendant un paquet, le code ne dispose d'aucune diversité temporelle.
+
+\section{OFDM sur canal AWGN}
+
+Cette première chaîne valide le modulateur, le démodulateur et le calibrage du bruit. Les pilotes sont à 0 et le préfixe cyclique est présent, même s'il est inutile sans trajets multiples.
+
+L'IFFT et la FFT sont, à un facteur d'échelle près, des transformations unitaires : un bruit blanc gaussien reste blanc et gaussien après la FFT. Chaque porteuse se comporte donc comme une transmission QPSK sur canal AWGN, dont le TEB théorique est :
+\begin{equation}
+  \TEB = Q\!\left(\sqrt{\frac{2E_b}{N_0}}\right) = \frac{1}{2}\,\mathrm{erfc}\!\left(\sqrt{\frac{E_b}{N_0}}\right)
+  \label{eq:teb_awgn}
+\end{equation}
+
+Comme le montre la figure~\ref{fig:awgn}, les points simulés suivent la courbe théorique de 0 à 9~dB. À 8~dB, nous mesurons un TEB de $1{,}9 \times 10^{-4}$, égal à la valeur théorique. Le calibrage du bruit est donc correct, et les parties suivantes peuvent s'appuyer dessus.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.65\textwidth]{Canal_AWGN_1}
+  \caption{TEB simulé et théorique de la chaîne OFDM QPSK sur canal AWGN.}
+  \label{fig:awgn}
+\end{figure}
+
+\section{OFDM sur canal WiFi TGn Model B}
+\label{sec:wifi}
+
+\subsection{Modèle de canal}
+
+Le TGn Model B décrit un environnement de bureau par 9 trajets de Rayleigh indépendants. Chaque coefficient suit une loi gaussienne complexe centrée, et nous normalisons la puissance moyenne totale à 1. Échantillonnés à $T_s = 50$~ns, les 9 trajets se regroupent sur 4 échantillons, soit 150~ns d'étalement. C'est bien moins que les 800~ns du préfixe cyclique, qui supprime donc l'interférence entre symboles et entre porteuses. Après la FFT, chaque porteuse ne voit plus qu'un coefficient complexe :
+\begin{equation}
+  Y[k] = H[k]\,X[k] + B[k]
+  \label{eq:modele}
+\end{equation}
+
+Les trajets à 0, 10 et 20~ns tombent sur le premier échantillon et concentrent environ 98~\% de la puissance. Le canal est donc peu sélectif : comme le montre la figure~\ref{fig:canal}, $|H[k]|$ ne varie le plus souvent que de quelques dB sur la bande. En revanche, son niveau moyen change fortement d'un tirage à l'autre.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.65\textwidth]{Canal_Wifi_2}
+  \caption{Réponse en fréquence de quatre tirages du canal TGn Model B.}
+  \label{fig:canal}
+\end{figure}
+
+\subsection{Égalisation}
+
+Le canal étant plat sur chaque porteuse, un seul coefficient par porteuse suffit :
+\begin{equation}
+  W_{ZFE}[k] = \frac{1}{H[k]} \qquad\qquad W_{MMSE}[k] = \frac{H^*[k]}{|H[k]|^2 + \sigma^2}
+  \label{eq:egaliseurs}
+\end{equation}
+
+Ici, $\sigma^2$ est la variance du bruit après la FFT, pour des symboles de puissance 1. Le ZFE annule entièrement l'effet du canal mais amplifie le bruit là où $|H[k]|$ est faible. Le MMSE limite cette amplification au prix d'un biais : sur la figure~\ref{fig:constellations}, ses nuages de points sont plus resserrés et rapprochés de l'origine.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.75\textwidth,trim=0 55 0 45,clip]{Canal_Wifi_3}
+  \caption{Constellations après égalisation ZFE et MMSE à $\EbNo = 10$~dB, pour un canal de gain $-6$~dB.}
+  \label{fig:constellations}
+\end{figure}
+
+\subsection{Résultats}
+
+Chaque $H[k]$ est une variable gaussienne complexe de puissance 1. Le TEB attendu est donc celui de la QPSK sur canal de Rayleigh non sélectif :
+\begin{equation}
+  \TEB = \frac{1}{2}\left(1 - \sqrt{\frac{\EbNo}{1 + \EbNo}}\right)
+  \label{eq:teb_rayleigh}
+\end{equation}
+
+La figure~\ref{fig:wifi} confirme cet accord de 0 à 30~dB. Le TEB ne décroît plus que d'un facteur 10 tous les 10~dB : il est dominé par les tirages où le canal est presque éteint. À un TEB de $10^{-3}$, il faut environ 24~dB, contre 6,8~dB sur canal AWGN.
+
+Le ZFE et le MMSE donnent exactement le même TEB. En effet, la sortie du MMSE est celle du ZFE multipliée par $|H|^2/(|H|^2 + \sigma^2)$, un réel positif. En QPSK, la décision ne dépend que du signe de chaque voie, que ce facteur ne change pas. L'écart apparaîtrait avec une 16-QAM ou une 64-QAM, où l'amplitude porte aussi de l'information.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.65\textwidth]{Canal_Wifi_1}
+  \caption{TEB sur canal TGn Model B connu, avec égalisation ZFE et MMSE.}
+  \label{fig:wifi}
+\end{figure}
+
+\section{Ajout du code convolutif}
+\label{sec:convolutif}
+
+\subsection{Codage et décodage}
+
+Le codeur convolutif produit deux bits codés par bit d'information, combinaisons linéaires du bit courant et des bits en mémoire. Nous comparons le code $(3, 1/2)$ de polynômes 5 et 7 et le code $(7, 1/2)$ du WiFi, de polynômes 133 et 171 en octal. Des bits à 0 ajoutés en fin de paquet, 2 pour le premier et 6 pour le second, ramènent le treillis à l'état 0.
+
+Le décodage utilise l'algorithme de Viterbi~\cite{viterbi}, qui cherche dans le treillis la séquence la plus vraisemblable :
+\begin{itemize}
+  \item \textbf{Hard} : le décodeur reçoit des bits déjà décidés et minimise la distance de Hamming.
+  \item \textbf{Soft} : le décodeur reçoit des valeurs réelles. Une valeur proche de 0 signale un bit peu fiable, qui pèse moins dans la décision.
+\end{itemize}
+
+En soft, nous utilisons les log-rapports de vraisemblance (LLR). En QPSK de Gray, les voies I et Q sont indépendantes et l'expression exacte se simplifie :
+\begin{equation}
+  L(b_1[k]) = \frac{2\sqrt{2}}{\sigma^2}\,\mathrm{Re}\!\left(H^*[k]\,Y[k]\right) \qquad\qquad
+  L(b_2[k]) = \frac{2\sqrt{2}}{\sigma^2}\,\mathrm{Im}\!\left(H^*[k]\,Y[k]\right)
+  \label{eq:llr}
+\end{equation}
+
+Comme $H^*Y = |H|^2 \times Y/H$, ce LLR est la sortie du ZFE pondérée par la fiabilité $|H|^2$ de la porteuse. La profondeur de retour du décodeur vaut 5 fois la longueur de contrainte au rendement 1/2.
+
+\subsection{Résultats sur canal AWGN}
+
+\begin{table}[H]
+  \centering
+  \caption{$\EbNo$ nécessaire pour un TEB de $10^{-3}$ sur canal AWGN, au rendement 1/2.}
+  \label{tab:convolutif}
+  \begin{tabular}{lcc}
+    \toprule
+    Chaîne & $\EbNo$ (dB) & Gain (dB) \\
+    \midrule
+    Sans code & 6,8 & -- \\
+    $(3, 1/2)$ hard & 5,7 & 1,1 \\
+    $(3, 1/2)$ soft & 3,8 & 2,9 \\
+    $(7, 1/2)$ hard & 4,8 & 2,0 \\
+    $(7, 1/2)$ soft & 2,7 & 4,1 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Le tableau~\ref{tab:convolutif} et la figure~\ref{fig:conv_awgn} montrent deux effets :
+\begin{itemize}
+  \item Le décodage soft gagne environ 2~dB sur le décodage hard. C'est l'écart attendu en théorie : la décision dure perd l'information de fiabilité.
+  \item Le code $(7, 1/2)$ gagne environ 1~dB sur le code $(3, 1/2)$. Sa distance libre est plus grande (10 contre 5), au prix d'un treillis de 64 états au lieu de 4.
+\end{itemize}
+
+À faible $\EbNo$, le codage dégrade le TEB. L'énergie de chaque bit d'information est répartie sur deux bits codés, et le décodeur reçoit trop d'erreurs pour les corriger.
+
+\begin{figure}[!htb]
+  \centering
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{wifi_code_convolutif_1}
+    \caption{Canal AWGN.}
+    \label{fig:conv_awgn}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{wifi_code_convolutif_2}
+    \caption{Canal TGn Model B.}
+    \label{fig:conv_wifi}
+  \end{subfigure}
+  \caption{Codes convolutifs en décodage hard et soft.}
+  \label{fig:conv}
+\end{figure}
+
+\subsection{Résultats sur canal TGn Model B}
+
+Comme le montre la figure~\ref{fig:conv_wifi}, le codage n'apporte aucun gain tant que $\EbNo$ reste inférieur à 15~dB environ. Le canal est peu sélectif et constant pendant le paquet : quand il s'évanouit, presque tous les bits du paquet sont affectés ensemble, et le code n'a plus de bits fiables sur lesquels s'appuyer. Le gain apparaît à fort $\EbNo$. À un TEB de $1{,}2 \times 10^{-3}$, le code $(7, 1/2)$ soft gagne environ 3,5~dB sur la chaîne non codée. La faible diversité fréquentielle des trajets secondaires devient alors exploitable.
+
+\subsection{Poinçonnage}
+
+Le poinçonnage supprime des bits codés selon un motif connu du récepteur. Le rendement passe à 2/3 ou à 3/4, et le débit utile augmente d'autant. Le décodeur remplace les bits supprimés par des valeurs neutres.
+
+\begin{table}[H]
+  \centering
+  \caption{Poinçonnage du code $(7, 1/2)$ : $\EbNo$ nécessaire pour un TEB de $10^{-3}$ sur canal AWGN.}
+  \label{tab:poinconnage}
+  \begin{tabular}{ccc}
+    \toprule
+    Rendement & Motif ($X_0\,Y_0\,X_1\,Y_1 \dots$) & $\EbNo$ (dB) \\
+    \midrule
+    1/2 & 1\,1 & 2,7 \\
+    2/3 & 1\,1\,1\,0 & 3,2 \\
+    3/4 & 1\,1\,1\,0\,0\,1 & 3,8 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+D'après le tableau~\ref{tab:poinconnage}, passer de 1/2 à 3/4 multiplie le débit utile par 1,5 et coûte environ 1,1~dB, car la distance libre du code poinçonné diminue (figure~\ref{fig:poinc_awgn}). Les chemins du treillis se séparent aussi moins vite, ce qui impose une profondeur de retour plus grande. L'ordre des courbes est le même sur le canal TGn Model B (figure~\ref{fig:poinc_wifi}).
+
+\begin{figure}[!htb]
+  \centering
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{wifi_code_convolutif_3}
+    \caption{Canal AWGN.}
+    \label{fig:poinc_awgn}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{wifi_code_convolutif_4}
+    \caption{Canal TGn Model B.}
+    \label{fig:poinc_wifi}
+  \end{subfigure}
+  \caption{Poinçonnage du code $(7, 1/2)$, décodage soft.}
+  \label{fig:poinc}
+\end{figure}
+
+\section{Introduction des entrelaceurs}
+
+Un décodeur de Viterbi corrige bien des erreurs isolées, mais mal des erreurs groupées. Or un creux de $|H[k]|$ touche plusieurs porteuses voisines. L'entrelaceur disperse donc les bits codés consécutifs sur des porteuses éloignées, et le désentrelaceur transforme un groupe d'erreurs en erreurs isolées avant le décodage.
+
+La norme enchaîne deux permutations sur chaque symbole OFDM, où $N_{cbps}$ est le nombre de bits codés par symbole OFDM et $N_{bpsc}$ le nombre de bits par porteuse :
+\begin{align}
+  k_1 &= \frac{N_{cbps}}{16}\,(k_e \bmod 16) + \left\lfloor \frac{k_e}{16} \right\rfloor \label{eq:entrelaceur1} \\
+  k_s &= s\left\lfloor \frac{k_1}{s} \right\rfloor + \left(k_1 + N_{cbps} - \left\lfloor \frac{16\,k_1}{N_{cbps}} \right\rfloor\right) \bmod s,
+  \qquad s = \max\!\left(\frac{N_{bpsc}}{2},\, 1\right) \label{eq:entrelaceur2}
+\end{align}
+
+La première permutation~\eqref{eq:entrelaceur1} éloigne les bits consécutifs. En QPSK, ils sont écartés de 6 positions, soit 3 porteuses. La seconde~\eqref{eq:entrelaceur2} alterne leur position dans le symbole de modulation. Elle n'a aucun effet en QPSK, où $s = 1$.
+
+\subsection{Résultats}
+
+Sur le canal TGn Model B, les courbes avec et sans entrelacement sont confondues, à la précision de la simulation près (figure~\ref{fig:entr_wifi}). Ce résultat est cohérent avec la section~\ref{sec:wifi} : le canal ne varie que de quelques dB sur la bande et reste constant pendant le paquet. Il n'y a donc presque pas de porteuses faibles isolées à disperser.
+
+Pour vérifier que l'entrelaceur fonctionne, nous avons repris la simulation sur un canal fictif. Il a les mêmes retards, mais des trajets de puissances égales, ce qui le rend très sélectif en fréquence. L'entrelacement gagne alors environ 2,5~dB à un TEB de $10^{-3}$ (figure~\ref{fig:entr_selectif}). Sous 4~dB, il dégrade légèrement le TEB : disperser des erreurs trop nombreuses perturbe tout le paquet au lieu d'une zone limitée.
+
+\begin{figure}[!htb]
+  \centering
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{wifi_entrelaceurs_1}
+    \caption{Canal TGn Model B.}
+    \label{fig:entr_wifi}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{wifi_entrelaceurs_2}
+    \caption{Canal fictif très sélectif.}
+    \label{fig:entr_selectif}
+  \end{subfigure}
+  \caption{Effet des entrelaceurs, code $(7, 1/2)$ en décodage soft.}
+  \label{fig:entr}
+\end{figure}
+
+\section{Estimation du canal par les porteuses pilotes}
+
+Le récepteur réel ne connaît pas $H[k]$. Les 4 porteuses pilotes transportent des symboles connus, $\{1, 1, 1, -1\}$ ou leur opposé selon la sortie d'un registre à décalage initialisé avec des 1. Le récepteur en déduit le canal à ces positions :
+\begin{equation}
+  \hat{H}[k_p] = \frac{Y[k_p]}{X[k_p]} = H[k_p] + \frac{B[k_p]}{X[k_p]}
+  \label{eq:estimation}
+\end{equation}
+
+Une interpolation linéaire donne ensuite le canal sur les 48 porteuses de données. Au-delà des pilotes $-21$ et $21$, elle devient une extrapolation. Nous comparons deux estimations :
+\begin{itemize}
+  \item \textbf{Par symbole} : l'estimation est refaite à chaque symbole OFDM, sans hypothèse sur la durée de stationnarité.
+  \item \textbf{Moyennée} : les 27 estimations du paquet sont moyennées, ce qui divise par 27 la puissance du bruit d'estimation. C'est permis parce que le canal est constant pendant le paquet.
+\end{itemize}
+
+L'énergie des pilotes n'est pas comptée dans $E_b$. Elle représenterait $10\log_{10}(52/48) = 0{,}35$~dB. La figure~\ref{fig:exemple_estimation} donne un exemple de canal et de ses deux estimations.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.85\textwidth]{wifi_estimation_canal_3}
+  \caption{Un canal TGn Model B et ses estimations à $\EbNo = 15$~dB.}
+  \label{fig:exemple_estimation}
+\end{figure}
+
+\subsection{Résultats}
+
+\begin{table}[H]
+  \centering
+  \caption{$\EbNo$ nécessaire (dB) pour un TEB de $10^{-2}$ sur canal TGn Model B.}
+  \label{tab:estimation}
+  \begin{tabular}{lcc}
+    \toprule
+    Récepteur & Sans code & $(7, 1/2)$ soft et entrelaceurs \\
+    \midrule
+    Canal connu & 13,5 & 13,8 \\
+    Estimé par symbole & 16,5 & 17,5 \\
+    Estimé et moyenné & 13,9 & 14,2 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+D'après le tableau~\ref{tab:estimation}, l'estimation par symbole coûte 3 à 4~dB, car une mesure sur un pilote est aussi bruitée que les données elles-mêmes. La moyenne sur le paquet ramène la perte à environ 0,4~dB.
+
+Sans code, la figure~\ref{fig:est_sans_code} montre un palier : au-delà de 20~dB, les deux courbes estimées s'aplatissent vers $10^{-3}$. Il apparaît aussi avec la moyenne, donc il ne vient pas du bruit. Il vient de l'interpolation linéaire, qui ne suit pas exactement $H[k]$ entre des pilotes espacés de 14 porteuses. Quand le trajet principal est évanoui, cette erreur devient du même ordre que $H[k]$. Avec le code, ces erreurs localisées sont en grande partie corrigées (figure~\ref{fig:est_code}).
+
+\begin{figure}[!htb]
+  \centering
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{wifi_estimation_canal_1}
+    \caption{Sans codage.}
+    \label{fig:est_sans_code}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{wifi_estimation_canal_2}
+    \caption{Code $(7, 1/2)$ soft et entrelaceurs.}
+    \label{fig:est_code}
+  \end{subfigure}
+  \caption{TEB avec canal connu et avec canal estimé.}
+  \label{fig:est}
+\end{figure}
+
+\section{Ajout d'un code LDPC}
+\label{sec:ldpc}
+
+\subsection{Description}
+
+Un code LDPC est un code en bloc linéaire défini par une matrice de parité $\mathbf{H}$ creuse. Un mot $\mathbf{c}$ appartient au code si $\mathbf{H}\,\mathbf{c}^T = \mathbf{0}$. Ceux de la norme 802.11n~\cite{ieee80211} sont quasi-cycliques : $\mathbf{H}$ est assemblée à partir de blocs $Z \times Z$ qui sont soit nuls, soit des permutations circulaires de l'identité. Nous utilisons les deux codes de l'annexe du sujet, de longueur 648 avec $Z = 27$ et de rendements 1/2 et 3/4.
+
+Le décodage est itératif et à entrées souples. Il échange des LLR entre les bits et les équations de parité, et s'arrête dès que le syndrome est nul. Les LLR sont ceux de l'équation~\eqref{eq:llr}. Aucun entrelaceur n'est ajouté devant le code LDPC : sa matrice creuse relie déjà des bits éloignés dans le mot de code.
+
+\subsection{Comparaison avec le code convolutif}
+
+\begin{table}[H]
+  \centering
+  \caption{Codes LDPC et convolutif : $\EbNo$ nécessaire pour un TEB de $10^{-3}$ sur canal AWGN.}
+  \label{tab:ldpc}
+  \begin{tabular}{lcc}
+    \toprule
+    Code (décodage soft) & Rendement & $\EbNo$ (dB) \\
+    \midrule
+    Convolutif $(7, 1/2)$ & 1/2 & 2,7 \\
+    LDPC 648 & 1/2 & 1,9 \\
+    Convolutif poinçonné & 3/4 & 3,6 \\
+    LDPC 648 & 3/4 & 3,0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+La valeur du code convolutif au rendement 3/4 diffère de 0,2~dB de celle du tableau~\ref{tab:poinconnage}. Les deux simulations sont indépendantes, et cet écart donne l'ordre de grandeur de leur précision.
+
+Sur canal AWGN, le LDPC gagne environ 0,8~dB au rendement 1/2 et 0,5~dB au rendement 3/4 (tableau~\ref{tab:ldpc}). Sa courbe est aussi plus raide (figure~\ref{fig:ldpc_awgn}). Le code convolutif ne relie que des bits proches, dans la limite de sa mémoire, alors que chaque bit d'un mot LDPC est lié à tout le bloc de 648 bits par les itérations.
+
+Sur le canal TGn Model B, le LDPC garde un avantage d'environ 1~dB au rendement 1/2 et 2~dB au rendement 3/4, pour un TEB compris entre $10^{-2}$ et $10^{-3}$ (figure~\ref{fig:ldpc_wifi}). Aucun des deux codes ne compense un évanouissement qui touche tout le paquet.
+
+\begin{figure}[!htb]
+  \centering
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{wifi_ldpc_1}
+    \caption{Canal AWGN.}
+    \label{fig:ldpc_awgn}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{wifi_ldpc_2}
+    \caption{Canal TGn Model B.}
+    \label{fig:ldpc_wifi}
+  \end{subfigure}
+  \caption{Codes LDPC et convolutif, rendements 1/2 et 3/4.}
+  \label{fig:ldpc}
+\end{figure}
+
+\subsection{Algorithmes de décodage}
+
+Nous comparons quatre algorithmes sur canal AWGN, au rendement 1/2, avec 10 itérations au plus :
+\begin{itemize}
+  \item \textbf{Belief Propagation (BP)} : toutes les équations de parité sont traitées en parallèle, puis les bits sont mis à jour.
+  \item \textbf{Layered BP} : les équations sont traitées couche par couche, par groupes de $Z = 27$, et chaque couche profite des mises à jour des précédentes.
+  \item \textbf{Normalized et offset min-sum} : le calcul de tangente hyperbolique est remplacé par un minimum, corrigé par un facteur ou par un décalage. Le traitement se fait aussi par couches.
+\end{itemize}
+
+\begin{table}[H]
+  \centering
+  \caption{Nombre moyen d'itérations à $\EbNo = 2$~dB.}
+  \label{tab:iterations}
+  \begin{tabular}{lc}
+    \toprule
+    Algorithme & Itérations \\
+    \midrule
+    BP & 7,8 \\
+    Layered BP & 4,6 \\
+    Normalized min-sum & 5,4 \\
+    Offset min-sum & 5,0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+D'après le tableau~\ref{tab:iterations} et la figure~\ref{fig:algo_iter}, le layered BP converge en environ 1,7 fois moins d'itérations que le BP. Avec 10 itérations au plus, le BP n'a pas toujours le temps de converger et son TEB est le plus élevé des quatre à partir de 1,5~dB (figure~\ref{fig:algo_teb}). Les deux versions min-sum restent proches du layered BP avec des calculs bien plus simples. Elles conviennent donc à une implantation matérielle.
+
+\begin{figure}[!htb]
+  \centering
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{wifi_ldpc_3}
+    \caption{TEB.}
+    \label{fig:algo_teb}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\textwidth}
+    \includegraphics[width=\textwidth]{wifi_ldpc_4}
+    \caption{Nombre moyen d'itérations.}
+    \label{fig:algo_iter}
+  \end{subfigure}
+  \caption{Algorithmes de décodage LDPC, canal AWGN, 10 itérations au plus.}
+  \label{fig:algo}
+\end{figure}
+
+\section{Conclusion}
+
+Nous avons implanté une chaîne OFDM au format IEEE 802.11a, du mapping au décodage. Sans codage, elle suit la théorie sur canal AWGN et sur canal de Rayleigh, ce qui valide le modulateur, le canal et le calibrage du bruit. La figure~\ref{fig:comparaison} rassemble les chaînes principales.
+\begin{itemize}
+  \item Le préfixe cyclique et un égaliseur à un coefficient par porteuse suffisent à traiter le canal multitrajets.
+  \item Sur canal AWGN, le code $(7, 1/2)$ en décodage soft gagne environ 4~dB à un TEB de $10^{-3}$, et le LDPC environ 0,8~dB de plus.
+  \item Sur le canal TGn Model B, les évanouissements dominent. Le codage et l'entrelacement n'apportent un gain que si le canal offre de la diversité, ce que ce modèle fait peu sur 20~MHz.
+  \item Quatre pilotes suffisent à estimer le canal si l'on moyenne sur le paquet, avec une perte d'environ 0,4~dB. L'interpolation linéaire crée toutefois un palier d'erreur sans codage.
+\end{itemize}
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=0.85\textwidth]{comparaison_1}
+  \caption{Comparaison des principales chaînes simulées.}
+  \label{fig:comparaison}
+\end{figure}
+
+Les points codés sous $10^{-3}$ sur le canal TGn Model B reposent sur peu de tirages en erreur. Ils indiquent une tendance plus qu'une valeur précise. Une 16-QAM ou une 64-QAM permettrait de poursuivre l'étude, notamment pour départager le ZFE et le MMSE et pour utiliser la seconde permutation de l'entrelaceur.
+
+\appendix
+\section{Mode d'emploi des scripts}
+
+Les scripts se lancent depuis le dossier du dépôt, sous MATLAB R2021b ou plus récent avec la Communications Toolbox~\cite{mathworks}. Les fonctions communes sont dans le dossier \texttt{fonctions}. Le script \texttt{comparaison} se lance après \texttt{Canal\_AWGN}, \texttt{Canal\_Wifi}, \texttt{wifi\_code\_convolutif} et \texttt{wifi\_ldpc}, dont il relit les résultats.
+
+\begin{table}[H]
+  \centering
+  \caption{Scripts et figures correspondantes.}
+  \begin{tabular}{lll}
+    \toprule
+    Étape du projet & Script & Figures \\
+    \midrule
+    OFDM sur canal AWGN & \texttt{Canal\_AWGN} & \ref{fig:awgn} \\
+    OFDM sur canal WiFi & \texttt{Canal\_Wifi} & \ref{fig:canal}, \ref{fig:constellations} et \ref{fig:wifi} \\
+    Code convolutif & \texttt{wifi\_code\_convolutif} & \ref{fig:conv} et \ref{fig:poinc} \\
+    Entrelaceurs & \texttt{wifi\_entrelaceurs} & \ref{fig:entr} \\
+    Estimation du canal & \texttt{wifi\_estimation\_canal} & \ref{fig:exemple_estimation} et \ref{fig:est} \\
+    Code LDPC & \texttt{wifi\_ldpc} & \ref{fig:ldpc} et \ref{fig:algo} \\
+    Synthèse & \texttt{comparaison} & \ref{fig:comparaison} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Les figures de ce rapport ont été produites en exécutant ces scripts sous GNU Octave 8.4, avec des équivalents des fonctions \texttt{vitdec}, \texttt{convenc} (poinçonnage) et \texttt{ldpc*} de MATLAB.
+
+\clearpage
+\listoffigures
+
+\begin{thebibliography}{9}
+\addcontentsline{toc}{section}{Références}
+\bibitem{ieee80211a} IEEE Std 802.11a-1999, \emph{Part 11: Wireless LAN Medium Access Control (MAC) and Physical Layer (PHY) specifications: High-speed Physical Layer in the 5~GHz Band}.
+\bibitem{viterbi} A.~J. Viterbi, \og Convolutional Codes and Their Performance in Communication Systems \fg{}, \emph{IEEE Transactions on Communication Technology}, vol.~19, n\textsuperscript{o}~5, p.~751--772, octobre 1971.
+\bibitem{ieee80211} IEEE Std 802.11-2020, \emph{Part 11: Wireless LAN Medium Access Control (MAC) and Physical Layer (PHY) Specifications}.
+\bibitem{sujet} \emph{Implantation d'une couche physique WiFi}, sujet du projet, Sciences du Numérique, deuxième année.
+\bibitem{mathworks} MathWorks, documentation de la Communications Toolbox : \href{https://www.mathworks.com/help/comm/ref/vitdec.html}{\texttt{vitdec}}, \href{https://www.mathworks.com/help/comm/ref/convenc.html}{\texttt{convenc}}, \href{https://www.mathworks.com/help/comm/ref/ldpcdecode.html}{\texttt{ldpcDecode}}.
+\end{thebibliography}
+
+\end{document}
