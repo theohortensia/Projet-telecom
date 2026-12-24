@@ -58,6 +58,7 @@ g_wifi = 10.^(snr_wifi/10);
 teb_sans_code = {0.5*erfc(sqrt(g_awgn)), 0.5*(1 - sqrt(g_wifi./(1 + g_wifi)))};
 snrs       = {snr_awgn, snr_wifi};
 nom_canal  = {'canal AWGN', 'canal TGn Model B'};
+position_legende = {'northeast', 'southwest'};
 groupes    = {1:4, 4:6};
 titres     = {'Codes convolutifs', 'Poinconnage du code (7,1/2)'};
 
@@ -71,7 +72,8 @@ for groupe = 1:2
         end
         grid on; ylim([1e-5 1]); xlabel('E_b/N_0 (dB)'); ylabel('TEB');
         title([titres{groupe} ', ' nom_canal{canal}]);
-        legend([{'Sans code (theorie)'}, noms(groupes{groupe})], 'Location', 'southwest');
+        legend([{'Sans code (theorie)'}, noms(groupes{groupe})], ...
+               'Location', position_legende{canal});
     end
 end
 

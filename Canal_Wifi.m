@@ -62,7 +62,7 @@ semilogy(snr_vec, teb_th_awgn, 'k--', snr_vec, teb_th_rayleigh, 'k-', ...
 grid on; ylim([1e-5 1]); xlabel('E_b/N_0 (dB)'); ylabel('TEB');
 title('OFDM 802.11a, QPSK, canal TGn Model B connu');
 legend('QPSK theorique, AWGN', 'QPSK theorique, Rayleigh', ...
-       'TGn B + ZFE', 'TGn B + MMSE', 'Location', 'southwest');
+       'TGn B + ZFE', 'TGn B + MMSE', 'Location', 'northeast');
 
 %% Reponse en frequence de quelques tirages du canal
 figure;
@@ -74,12 +74,14 @@ end
 plot(f, 20*log10(abs(H)), 'LineWidth', 1.2);
 grid on; xlabel('Indice de porteuse'); ylabel('|H(k)| (dB)');
 title('Quatre tirages du canal TGn Model B');
-legend('Tirage 1', 'Tirage 2', 'Tirage 3', 'Tirage 4', 'Location', 'southwest');
+legend('Tirage 1', 'Tirage 2', 'Tirage 3', 'Tirage 4', 'Location', 'eastoutside');
 
 %% Constellations apres egalisation : un paquet a 10 dB
+% Le canal est ramene a un gain de -6 dB pour bien voir l'effet du bruit.
 bits   = randi([0 1], nb_bits, 1);
 signal = ofdm_modulation(mapping_qpsk(bits), p);
 h      = canal_tgn(p);
+h      = 0.5 * h / norm(h);
 [signal_recu, sigma2] = ajouter_bruit(filter(h, 1, signal), signal, p.Nu, 1, 10, p);
 Y = ofdm_demodulation(signal_recu, p);
 Y = Y(p.pos_donnees, :);

@@ -17,7 +17,7 @@ Il faut MATLAB R2021b ou plus récent avec la Communications Toolbox. Placez-vou
 | 8 | `wifi_ldpc` | LDPC et code convolutif, quatre algorithmes de décodage |
 | Synthèse | `comparaison` | Toutes les chaînes, à partir des fichiers `teb_*.mat` |
 
-Pour un essai rapide, réduisez le nombre de paquets en début de script. Les fonctions communes sont dans `fonctions/`, et les courbes obtenues dans `figures/`.
+Pour un essai rapide, réduisez le nombre de paquets en début de script. Les fonctions communes sont dans `fonctions/`, et les courbes obtenues dans `figures/`. Le rapport est dans `rapport/` (`latexmk -pdf rapport.tex` pour le recompiler).
 
 ## Hypothèses
 
